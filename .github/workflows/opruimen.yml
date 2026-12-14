@@ -1,0 +1,40 @@
+name: Verlopen deellinks opruimen
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  opruimen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verlopen links verwijderen
+        run: |
+          python3 - <<'PY'
+          import json, datetime as dt, pathlib
+          now = dt.datetime.now(dt.timezone.utc)
+          d = pathlib.Path("s")
+          if d.exists():
+              for f in sorted(d.glob("*.json")):
+                  if dt.datetime.fromisoformat(json.loads(f.read_text())["expires"]) <= now:
+                      f.unlink(); print("verwijderd", f.name)
+              for f in sorted(d.glob("*.enc")):
+                  if not f.with_suffix(".json").exists():
+                      f.unlink(); print("verwijderd", f.name)
+          PY
+      - name: Opslaan en de taak actief houden
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A . 
+          if ! git diff --cached --quiet; then
+            git commit -m "Verlopen deellinks verwijderd"
+          elif [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt $((45*86400)) ]; then
+            # GitHub zet tijdgestuurde taken uit na 60 dagen zonder activiteit; een lege commit voorkomt dat
+            git commit --allow-empty -m "Opruimtaak actief houden"
+          else
+            exit 0
+          fi
+          git push
